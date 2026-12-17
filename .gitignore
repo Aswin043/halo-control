@@ -1,0 +1,10 @@
+/dist/
+/bin/
+/obj/
+/.vs/
+/.env*
+*.user
+*.log
+*.pfx
+*.snk
+**/test-results/

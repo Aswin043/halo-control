@@ -1,0 +1,42 @@
+# Halo Control
+
+Halo is a floating quick-settings widget for Windows 11 x64, built in C# with WPF and Windows system APIs. It stays on top, collapses to a small toggle, and folds away when you click outside it.
+
+![Halo Control with sample device and battery data](docs/preview.png)
+
+## Run Halo
+
+1. Download the Windows x64 ZIP from [Releases](../../releases).
+2. Extract it to a folder you want to keep and open `Halo.exe`.
+3. To launch Halo automatically, open the widget’s options menu and enable **Open at sign-in**. Keep the executable at that location while startup is enabled. Use the same menu to turn startup off or exit Halo.
+
+## Controls
+
+- **Bluetooth** shows paired devices, scans for nearby devices, and can pair them. It can request a direct audio reconnect on supported headset drivers and shows playback and microphone availability separately.
+- **Sound** adjusts volume and mute. Open its device panel to select the default output or microphone.
+- **Display** adjusts brightness when Windows exposes a supported display control.
+- **Wi-Fi** toggles the radio. Network selection, airplane mode, Night Light, Accessibility, and Studio Effects open their Windows Settings pages.
+- **Media** controls the current Windows playback session when the player exposes controls.
+
+Bluetooth connection times depend on the accessory and its Windows drivers. Some devices need Windows Bluetooth Settings to reconnect. Halo uses the installed Windows audio stack.
+
+## Build from source
+
+Build on Windows with the 64-bit .NET Framework compiler and a Windows 11 SDK with `Windows.winmd`. From the checkout, run:
+
+```powershell
+.\Build.ps1
+```
+
+The script writes `dist\Halo.exe`. It uses Windows SDK metadata and the .NET Framework already installed on the build machine.
+
+To run the layout smoke check, use the following from the checkout:
+
+```powershell
+$report = Join-Path $PWD 'test-results'
+$test = Start-Process .\dist\Halo.exe -ArgumentList ('--smoke "' + $report + '"') -Wait -PassThru
+Get-Content (Join-Path $report 'result.txt')
+$test.ExitCode
+```
+
+Use `--native-smoke` in an unlocked desktop session to also check the acrylic window and click-away behavior. It briefly moves the pointer to its own test windows and restores it afterward.
