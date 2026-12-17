@@ -15,7 +15,10 @@ Halo is a floating quick-settings widget for Windows 11 x64, built in C# with WP
 - **Bluetooth** shows paired devices, scans for nearby devices, and can pair them. It can request a direct audio reconnect on supported headset drivers and shows playback and microphone availability separately.
 - **Sound** adjusts volume and mute. Open its device panel to select the default output or microphone.
 - **Display** adjusts brightness when Windows exposes a supported display control.
-- **Wi-Fi** toggles the radio. Network selection, airplane mode, Night Light, Accessibility, and Studio Effects open their Windows Settings pages.
+- **Airplane mode** changes the Windows radio mode. **Night light** toggles the current Windows display tint and keeps its configured schedule and strength.
+- **Accessibility** has switches for Sticky Keys, Filter Keys, Toggle Keys, and Mouse Keys, plus direct buttons for Magnifier, the on-screen keyboard, and Narrator.
+- **Studio effects** opens the dedicated Windows Studio Effects flyout, where supported cameras offer controls such as background blur, eye contact, and automatic framing.
+- **Wi-Fi** toggles the radio. The network picker is available through Windows Settings.
 - **Media** controls the current Windows playback session when the player exposes controls.
 
 Bluetooth connection times depend on the accessory and its Windows drivers. Some devices need Windows Bluetooth Settings to reconnect. Halo uses the installed Windows audio stack.

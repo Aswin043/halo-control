@@ -48,7 +48,7 @@ namespace Halo
         }
     }
 
-    sealed class Widget : Window
+    sealed partial class Widget : Window
     {
         const double Wide = 372;
         const double Mini = 36;
@@ -165,7 +165,7 @@ namespace Halo
 
             bluetooth = new Bluetooth(Dispatcher);
             bluetooth.Changed += UpdateBluetooth;
-            systemTimer = Timer(2200, async () => await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes()));
+            systemTimer = Timer(2200, async () => await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls()));
             brightnessTimer = Timer(120, async () => { brightnessTimer.Stop(); await WriteBrightness(); });
             volumeTimer = Timer(45, async () => { volumeTimer.Stop(); await WriteVolume(); });
             presenceTimer = Timer(375, KeepOnDesktop);
@@ -333,6 +333,7 @@ namespace Halo
                     }
                     catch (Exception e2) { routing = "\nAudio inspect error: " + e2; }
                     string desktopReport = presence == null ? "Unavailable" : await presence.TestFollowDesktop();
+                    string quickReport = await ProbeQuickControls();
                     File.WriteAllText(probe, "Bluetooth ready: " + bluetooth.Ready + "\nBluetooth state: " + bluetooth.State +
                         "\nPaired Bluetooth devices: " + paired + "\nDiscovery started: " + scanning +
                         "\nBluetooth message: " + bluetooth.Message +
@@ -341,13 +342,13 @@ namespace Halo
                         "\nMedia manager: " + (mediaManager != null) + "\nAcrylic: " + glass +
                         "\nTool window: " + (presence != null && presence.IsToolWindow) +
                         "\nVirtual desktop: " + desktopReport +
-                        "\nFirst frame ms: " + firstFrame.ElapsedMilliseconds + routing);
+                        "\nFirst frame ms: " + firstFrame.ElapsedMilliseconds + routing + quickReport);
                     Close();
                     return;
                 }
                 systemTimer.Start();
                 presenceTimer.Start();
-                var initialMedia = Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes());
+                var initialMedia = Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
                 await bluetooth.Start();
                 await initialMedia;
             };
@@ -381,7 +382,7 @@ namespace Halo
                 Fit();
                 if (presence != null) presence.FollowDesktop();
                 bluetooth.Refresh();
-                await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes());
+                await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
             }));
         }
 
@@ -480,7 +481,7 @@ namespace Halo
 
         async void ReadOpenedPage()
         {
-            await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes());
+            await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
         }
 
         static Grid ControlGlyph()
@@ -521,6 +522,7 @@ namespace Halo
                 if (smokePath == null) ReadOpenedPage();
             }
             else if (destination == "wifi") ShowWifi();
+            else if (destination == "accessibility") ShowAccessibility();
             else
             {
                 soundDevice = null;
@@ -551,10 +553,12 @@ namespace Halo
             body.Children.Add(PlaybackCard());
             var shortcuts = Columns(-1, -1, -1, -1);
             shortcuts.Margin = new Thickness(3, 1, 3, 1);
-            Place(shortcuts, Utility("\uE709", "Airplane", Soft, "network-airplanemode"), 0);
-            Place(shortcuts, Utility("\uE708", "Night light", Soft, "nightlight"), 1);
-            Place(shortcuts, Utility("\uE776", "Accessibility", Soft, "easeofaccess"), 2);
-            Place(shortcuts, Utility("\uE714", "Studio effects", Soft, "camera"), 3);
+            airplaneControl = Utility("\uE709", "Airplane", Soft, async () => await ToggleQuickControl(true));
+            nightControl = Utility("\uE708", "Night light", Soft, async () => await ToggleQuickControl(false));
+            Place(shortcuts, airplaneControl, 0);
+            Place(shortcuts, nightControl, 1);
+            Place(shortcuts, Utility("\uE776", "Accessibility", Soft, () => OpenPage("accessibility")), 2);
+            Place(shortcuts, Utility("\uE714", "Studio effects", Soft, async () => await OpenStudioEffects()), 3);
             body.Children.Add(Card(shortcuts, "#0CE4EFFF", Edge, 15, 9));
             brightness.ValueChanged += (s, e) =>
             {
@@ -576,6 +580,7 @@ namespace Halo
             Footer();
             UpdateBluetooth();
             UpdateMedia();
+            UpdateQuickControls();
             if (IsLoaded && smokePath == null) ReadPlaybackSoon();
         }
 
@@ -760,7 +765,7 @@ namespace Halo
             finally { updatingPlayback = false; }
         }
 
-        Button Utility(string glyph, string title, string tint, string target)
+        Button Utility(string glyph, string title, string tint, Action click)
         {
             var stack = new StackPanel();
             stack.Children.Add(Icon(glyph, tint, 17));
@@ -768,7 +773,7 @@ namespace Halo
             label.HorizontalAlignment = HorizontalAlignment.Center;
             label.Margin = new Thickness(0, 5, 0, 0);
             stack.Children.Add(label);
-            return Button(stack, title, null, null, 50, Double.NaN, () => Launch(target));
+            return Button(stack, title, null, null, 50, Double.NaN, click);
         }
 
         void AddRange(string title, string control, string glyph, Action click, out Slider slider, out TextBlock value, out TextBlock icon)
@@ -1261,6 +1266,10 @@ namespace Halo
                 await Task.Delay(100);
                 UpdateLayout();
                 if (!body.IsVisible || volume.Value != 47) throw new InvalidOperationException("Restored state");
+                OpenPage("accessibility");
+                await Task.Delay(100);
+                if (body.Children.Count != 11) throw new InvalidOperationException("Accessibility controls");
+                Snapshot(Path.Combine(path, "accessibility.png"));
                 File.WriteAllText(Path.Combine(path, "result.txt"), "PASS");
                 Close();
             }
