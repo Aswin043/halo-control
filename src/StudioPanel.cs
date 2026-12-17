@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Windows.Devices.Enumeration;
+using System.Windows.Automation;
 
 namespace Halo
 {
@@ -16,6 +18,8 @@ namespace Halo
         DeviceInformation[] studioCameras;
         DeviceInformation studioCamera;
         StudioPreview studioPreview;
+        VirtualCamera virtualCamera;
+        bool virtualCameraStarting;
         WriteableBitmap studioBitmap;
         Image studioImage;
         readonly Dictionary<StudioEffect, bool> studioEffects = new Dictionary<StudioEffect, bool>();
@@ -83,12 +87,26 @@ namespace Halo
                         AddQuickRow(effect.Name, supported ? (active ? "On" : "Off") : "—", active,
                             supported ? (Action)(() => SetStudioEffect(effect)) : null);
                     }
-                    var stop = Button(Text("Stop preview", 12, Lilac, FontWeights.SemiBold), "Stop camera preview",
+                    bool installed = VirtualCamera.IsInstalled();
+                    var actions = Columns(-1, 8, -1);
+                    actions.Margin = new Thickness(0, 8, 0, 0);
+                    string calling = virtualCamera != null ? "Stop sharing" : virtualCameraStarting ? "Starting…" : "Use in calls";
+                    var share = Button(Text(calling, 12, White, FontWeights.SemiBold), calling, "#395584CF", Edge, 34,
+                        Double.NaN, async () =>
+                        {
+                            if (virtualCamera != null) { StopVirtualCamera(); ShowStudio(); }
+                            else await StartVirtualCamera();
+                        });
+                    share.IsEnabled = installed && !virtualCameraStarting;
+                    Place(actions, share, 0);
+                    var stop = Button(Text("Stop camera", 12, Lilac, FontWeights.SemiBold), "Stop camera and preview",
                         Surface, Edge, 33, Double.NaN, () => { StopStudioPreview(); ShowStudio(); });
-                    stop.Margin = new Thickness(0, 8, 0, 0);
-                    body.Children.Add(stop);
+                    Place(actions, stop, 2);
+                    body.Children.Add(actions);
+                    if (!installed) AddStudioMessage("Install Halo Camera from the release ZIP to use the effects in calls.");
                 }
-                AddStudioMessage(studioStatus ?? "These effects apply to Halo’s camera preview.");
+                AddStudioMessage(studioStatus ?? (virtualCamera == null ? "Preview and adjust the effects here." :
+                    "Select Halo Camera in Teams or Zoom. Sharing stays on when Halo collapses."));
             }
             Footer();
         }
@@ -156,11 +174,13 @@ namespace Halo
 
         void OnStudioFrame(StudioPreview source, int width, int height, byte[] pixels)
         {
+            var bridge = Volatile.Read(ref virtualCamera);
+            if (bridge != null) bridge.QueueFrame(width, height, pixels);
             Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
             {
                 try
                 {
-                    if (source != studioPreview || studioImage == null) return;
+                    if (source != studioPreview || studioImage == null || collapsed || page != "studio") return;
                     if (studioBitmap == null || studioBitmap.PixelWidth != width || studioBitmap.PixelHeight != height)
                     {
                         studioBitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
@@ -218,6 +238,7 @@ namespace Halo
         void StopStudioPreview()
         {
             studioGeneration++;
+            StopVirtualCamera();
             var preview = studioPreview;
             studioPreview = null;
             if (studioImage != null) studioImage.Source = null;
@@ -226,6 +247,52 @@ namespace Halo
             studioEffects.Clear();
             studioStatus = null;
             if (preview != null) preview.Dispose();
+        }
+
+        async Task StartVirtualCamera()
+        {
+            if (virtualCameraStarting || virtualCamera != null || studioPreview == null) return;
+            virtualCameraStarting = true;
+            studioStatus = null;
+            int generation = studioGeneration;
+            ShowStudio();
+            try
+            {
+                var bridge = await Task.Run((Func<VirtualCamera>)VirtualCamera.Start);
+                if (closed || studioPreview == null || generation != studioGeneration)
+                {
+                    await Task.Run((Action)bridge.Dispose);
+                    return;
+                }
+                Volatile.Write(ref virtualCamera, bridge);
+                UpdateCameraIndicator();
+            }
+            catch (Exception error)
+            {
+                if (generation == studioGeneration) studioStatus = "Halo Camera couldn’t start. " + error.Message;
+            }
+            finally
+            {
+                virtualCameraStarting = false;
+                if (!closed && page == "studio") ShowStudio();
+            }
+        }
+
+        void StopVirtualCamera()
+        {
+            var bridge = Interlocked.Exchange(ref virtualCamera, null);
+            if (bridge != null) Task.Run((Action)bridge.Dispose);
+            UpdateCameraIndicator();
+            studioStatus = null;
+        }
+
+        void UpdateCameraIndicator()
+        {
+            if (!collapsed) return;
+            bool sharing = virtualCamera != null;
+            collapse.Background = Brush(sharing ? "#4A38C19A" : null);
+            collapse.ToolTip = sharing ? "Halo Camera is sharing · Expand widget" : "Expand widget";
+            AutomationProperties.SetName(collapse, (string)collapse.ToolTip);
         }
 
         public async Task TestStudioPage()
@@ -242,6 +309,38 @@ namespace Halo
             if (studioPreview != null || studioBitmap != null || studioEffects.Count != 0)
                 throw new InvalidOperationException("The Studio page retained its camera session after collapsing.");
             using (await StudioCamera.Open(id, Windows.Media.Capture.MediaCaptureSharingMode.ExclusiveControl)) { }
+        }
+
+        public async Task TestStudioCall()
+        {
+            OpenPage("studio");
+            for (int attempt = 0; studioCamera == null && attempt < 25; attempt++) await Task.Delay(100);
+            if (studioCamera == null) throw new InvalidOperationException("No physical camera was found.");
+            await StartStudioPreview();
+            if (studioPreview == null || studioEffects.Count == 0)
+                throw new InvalidOperationException("The physical camera preview or effects were unavailable.");
+            await StartVirtualCamera();
+            var bridge = virtualCamera;
+            if (bridge == null) throw new InvalidOperationException(studioStatus ?? "Halo Camera didn't start.");
+            try
+            {
+                SetCollapsed(true);
+                if (virtualCamera != bridge || studioPreview == null)
+                    throw new InvalidOperationException("Collapsing the widget stopped call sharing.");
+                var camera = await VirtualCamera.FindDevice();
+                var received = new TaskCompletionSource<bool>();
+                using (await StudioPreview.Start(camera.Id, (source, width, height, bytes) =>
+                {
+                    if (bridge.HasSentFrame) received.TrySetResult(true);
+                    source.FrameDisplayed();
+                }, source => received.TrySetException(new InvalidOperationException("The virtual camera stopped."))))
+                {
+                    if (await Task.WhenAny(received.Task, Task.Delay(7000)) != received.Task)
+                        throw new InvalidOperationException("No frame reached the virtual camera while Halo was collapsed.");
+                    await received.Task;
+                }
+            }
+            finally { StopStudioPreview(); }
         }
     }
 }

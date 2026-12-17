@@ -17,11 +17,20 @@ Halo is a floating quick-settings widget for Windows 11 x64, built in C# with WP
 - **Display** adjusts brightness when Windows exposes a supported display control.
 - **Airplane mode** changes the Windows radio mode. **Night light** toggles the current Windows display tint and keeps its configured schedule and strength.
 - **Accessibility** has switches for Sticky Keys, Filter Keys, Toggle Keys, and Mouse Keys, plus direct buttons for Magnifier, the on-screen keyboard, and Narrator.
-- **Studio effects** opens a camera preview in Halo, with background blur, eye contact, and automatic framing switches where the camera supports them. Start the preview to use the switches. Effects apply to Halo’s live camera session. Closing or collapsing the panel releases the camera. Systemwide defaults for other apps are managed by Windows.
+- **Studio effects** opens a camera preview in Halo, with background blur, eye contact, and automatic framing switches where the camera supports them. Use **Halo Camera** to send the processed feed to a video app.
 - **Wi-Fi** toggles the radio. The network picker is available through Windows Settings.
 - **Media** controls the current Windows playback session when the player exposes controls.
 
 Bluetooth connection times depend on the accessory and its Windows drivers. Some devices need Windows Bluetooth Settings to reconnect. Halo uses the installed Windows audio stack.
+
+## Use Studio effects in Teams or Zoom
+
+1. Extract the full release ZIP and run `Install Halo Camera.cmd` once. Approve the Windows administrator prompt to register the camera component.
+2. In Halo, choose **Studio effects → Start camera preview → Use in calls**. Set the effects you want.
+3. In your video app, choose **Halo Camera (Windows Virtual Camera)** as the camera. Reopen the app if it cached its camera list. Keep Halo running during the call.
+4. To end the feed, choose **Stop sharing** or **Stop camera** in Halo. Sharing stays active when the widget collapses, and Halo stops the camera when Windows locks or Halo exits.
+
+Halo Camera carries video only. Keep your usual microphone selected in the meeting app. Video passes between Halo and the Windows camera service on the same PC. Windows manages the defaults for your physical camera. To remove the virtual camera component, run `Install-HaloCamera.ps1 -Uninstall`.
 
 ## Build from source
 
@@ -32,6 +41,14 @@ Build on Windows with the 64-bit .NET Framework compiler and a Windows 11 SDK wi
 ```
 
 The script writes `dist\Halo.exe`. It uses Windows SDK metadata and the .NET Framework already installed on the build machine.
+
+Build the virtual-camera DLL using the Visual Studio x64 C++ tools and Windows 11 SDK:
+
+```powershell
+.\native\Build.ps1 -Destination (Resolve-Path .\dist) -SmokeTest
+```
+
+The test feeds a synthetic frame through the native Media Foundation source. It needs neither a webcam nor administrator access.
 
 To run the layout smoke check, use the following from the checkout:
 

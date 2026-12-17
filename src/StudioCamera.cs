@@ -37,7 +37,8 @@ namespace Halo
         public static async Task<DeviceInformation[]> FindCameras()
         {
             return (await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture))
-                .Where(device => device.IsEnabled && device.Name.IndexOf("IR Camera", StringComparison.OrdinalIgnoreCase) < 0)
+                .Where(device => device.IsEnabled && device.Name.IndexOf("IR Camera", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    !device.Name.StartsWith("Halo Camera", StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(device => device.EnclosureLocation != null && device.EnclosureLocation.Panel == Panel.Front)
                 .ThenBy(device => device.Name).ToArray();
         }

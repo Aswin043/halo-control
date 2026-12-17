@@ -47,14 +47,7 @@ namespace Halo
                     .OrderByDescending(frame => frame.Info.MediaStreamType == MediaStreamType.VideoPreview)
                     .FirstOrDefault();
                 if (source == null) throw new InvalidOperationException("Windows found no color video stream.");
-                var format = source.CurrentFormat.VideoFormat;
-                const uint width = 640;
-                var size = new BitmapSize
-                {
-                    Width = width,
-                    Height = format == null || format.Width == 0 ? 360 :
-                        Math.Max(2u, (uint)Math.Round(width * (double)format.Height / format.Width / 2) * 2)
-                };
+                var size = new BitmapSize { Width = 640, Height = 360 };
                 var reader = await capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8, size);
                 preview = new StudioPreview(capture, reader, showFrame, captureFailed);
                 var status = await reader.StartAsync();

@@ -28,6 +28,48 @@ namespace Halo
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--test-studio-call")
+            {
+                var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                testApp.Startup += async (s, e) =>
+                {
+                    Widget testWidget = null;
+                    try
+                    {
+                        testWidget = new Widget(false, null, null, null);
+                        testWidget.Show();
+                        await testWidget.TestStudioCall();
+                        File.WriteAllText(args[1], "The real camera fed Halo Camera. The feed continued after collapsing the widget.");
+                        testApp.Shutdown();
+                    }
+                    catch (Exception error)
+                    {
+                        File.WriteAllText(args[1], error.ToString());
+                        testApp.Shutdown(1);
+                    }
+                    finally { if (testWidget != null) testWidget.Close(); }
+                };
+                return testApp.Run();
+            }
+            if (args.Length == 2 && args[0] == "--test-registered-camera")
+            {
+                var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                testApp.Startup += async (s, e) =>
+                {
+                    try
+                    {
+                        await VirtualCamera.TestRegisteredCamera();
+                        File.WriteAllText(args[1], "A separate camera client opened Halo Camera and received the synthetic test image.");
+                        testApp.Shutdown();
+                    }
+                    catch (Exception error)
+                    {
+                        File.WriteAllText(args[1], error.ToString());
+                        testApp.Shutdown(1);
+                    }
+                };
+                return testApp.Run();
+            }
             if (args.Length == 2 && args[0] == "--studio-live-test")
             {
                 var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -409,7 +451,9 @@ namespace Halo
             if (args.Reason != SessionSwitchReason.SessionLock) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!closed && page == "studio" && !collapsed) SetCollapsed(true);
+                if (closed) return;
+                if (studioPreview != null || studioStarting) StopStudioPreview();
+                if (page == "studio") SetCollapsed(true);
             }));
         }
 
@@ -500,12 +544,13 @@ namespace Halo
             collapse.Content = value ? (object)ControlGlyph() : Icon("\uE70E", White, 12);
             collapse.ToolTip = value ? "Expand widget" : "Collapse widget";
             AutomationProperties.SetName(collapse, (string)collapse.ToolTip);
+            UpdateCameraIndicator();
             if (value)
             {
                 bluetooth.Find(false);
                 if (page == "studio")
                 {
-                    StopStudioPreview();
+                    if (virtualCamera == null) StopStudioPreview();
                     ShowStudio();
                 }
                 notice.Visibility = Visibility.Collapsed;
@@ -553,7 +598,7 @@ namespace Halo
 
         void OpenPage(string destination)
         {
-            if (page == "studio" && destination != "studio") StopStudioPreview();
+            if (page == "studio" && destination != "studio" && virtualCamera == null) StopStudioPreview();
             page = destination;
             notice.Visibility = Visibility.Collapsed;
             if (destination == "bluetooth")
