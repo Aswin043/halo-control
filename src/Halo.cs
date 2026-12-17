@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -28,6 +29,29 @@ namespace Halo
         [STAThread]
         static int Main(string[] args)
         {
+            AppContext.SetSwitch("Switch.System.Windows.DoNotScaleForDpiChanges", false);
+            if (args.Length == 2 && args[0] == "--corner-test")
+            {
+                var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                testApp.Startup += async (s, e) =>
+                {
+                    try
+                    {
+                        var widget = new Widget(true, null, null, null, cornerTest: true);
+                        widget.Show();
+                        int displays = await widget.TestCorner();
+                        widget.Close();
+                        File.WriteAllText(args[1], "PASS: four-display geometry and live hover, placement, click-away, and idle timers on " + displays + " connected display(s).");
+                        testApp.Shutdown();
+                    }
+                    catch (Exception error)
+                    {
+                        File.WriteAllText(args[1], error.ToString());
+                        testApp.Shutdown(1);
+                    }
+                };
+                return testApp.Run();
+            }
             if (args.Length == 2 && args[0] == "--test-studio-call")
             {
                 var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -36,7 +60,7 @@ namespace Halo
                     Widget testWidget = null;
                     try
                     {
-                        testWidget = new Widget(false, null, null, null);
+                        testWidget = new Widget(false, null, null, null, keepVisibleForTest: true);
                         testWidget.Show();
                         await testWidget.TestStudioCall();
                         File.WriteAllText(args[1], "The real camera fed Halo Camera. The feed continued after collapsing the widget.");
@@ -78,7 +102,7 @@ namespace Halo
                     try
                     {
                         string report = await StudioCamera.TestLiveChanges();
-                        var widget = new Widget(false, null, null, null);
+                        var widget = new Widget(false, null, null, null, keepVisibleForTest: true);
                         widget.Show();
                         await widget.TestStudioPage();
                         widget.Close();
@@ -120,7 +144,7 @@ namespace Halo
         const string Surface = "#1DDBE7FD";
         const string Edge = "#2CF1F5FF";
         const string White = "#F6F7FB";
-        const string Soft = "#B4BDCB";
+        const string Soft = "#CFD7E4";
         const string Lilac = "#C5DCFF";
         const string Mint = "#B9E6CE";
         const string Blue = "#1464B6";
@@ -210,17 +234,21 @@ namespace Halo
         readonly ControlTemplate buttons;
         readonly ControlTemplate sliders;
 
-        public Widget(bool startCollapsed, string smoke, string probe, string testHeadset, bool nativeSmoke = false)
+        public Widget(bool startCollapsed, string smoke, string probe, string testHeadset, bool nativeSmoke = false,
+            bool keepVisibleForTest = false, bool cornerTest = false)
         {
             smokePath = smoke;
+            cornerMode = smoke == null && probe == null && !keepVisibleForTest;
+            if (cornerTest) cornerPointer = () => null;
             Title = "Halo Control";
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
-            AllowsTransparency = smoke != null && !nativeSmoke;
+            AllowsTransparency = true;
             Background = Brushes.Transparent;
             ShowInTaskbar = false;
             ShowActivated = false;
-            Topmost = true;
+            Topmost = !cornerMode;
+            if (cornerMode) Opacity = 0;
             SizeToContent = SizeToContent.Height;
             WindowStartupLocation = WindowStartupLocation.Manual;
             UseLayoutRounding = true;
@@ -236,7 +264,7 @@ namespace Halo
             presenceTimer = Timer(375, KeepOnDesktop);
 
             var root = new StackPanel();
-            shell = Card(root, "#FF151A24", "#3EE6EDFE", 22, 0);
+            shell = Card(root, "#FF151A24", "#49F0F5FF", 22, 0);
             shell.Background = GlassTint(true);
             if (smoke != null && !nativeSmoke)
                 shell.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.65 };
@@ -258,11 +286,15 @@ namespace Halo
             headerText.Children.Add(name);
             headerText.Children.Add(hint);
             Place(header, headerText, 1);
-            collapse = Button(Icon("\uE70E", White, 12), "Collapse widget", "#26D5EAFF", Edge, 29, 32, () => SetCollapsed(!collapsed));
+            collapse = Button(Icon("\uE70E", White, 12), "Collapse widget", "#26D5EAFF", Edge, 29, 32, () =>
+            {
+                if (cornerMode) DismissCorner();
+                else SetCollapsed(!collapsed);
+            });
             Place(header, collapse, 2);
             header.MouseLeftButtonDown += (s, e) =>
             {
-                if (e.ButtonState != MouseButtonState.Pressed) return;
+                if (cornerMode || e.ButtonState != MouseButtonState.Pressed) return;
                 if (e.ClickCount == 2) { SetCollapsed(!collapsed); return; }
                 try { DragMove(); }
                 catch (InvalidOperationException) { return; }
@@ -280,9 +312,6 @@ namespace Halo
             notice.Visibility = Visibility.Collapsed;
             root.Children.Add(notice);
             menu = new ContextMenu();
-            MenuItem stay = new MenuItem { Header = "Keep on top", IsCheckable = true, IsChecked = true };
-            stay.Click += (s, e) => Topmost = stay.IsChecked;
-            menu.Items.Add(stay);
             startAtSignIn = new MenuItem
             {
                 Header = "Open at sign-in", IsCheckable = true
@@ -318,6 +347,7 @@ namespace Halo
                 if (e.Key != Key.Escape) return;
                 if (page == "sound") OpenPage(soundDevice == null ? "main" : "bluetooth");
                 else if (page != "main") OpenPage("main");
+                else if (cornerMode) DismissCorner();
                 else SetCollapsed(true);
                 e.Handled = true;
             };
@@ -333,7 +363,7 @@ namespace Halo
                 desiredTop = area.Top + 110;
             }
             ShowMain();
-            SetCollapsed(startCollapsed || nativeSmoke);
+            SetCollapsed(startCollapsed || nativeSmoke || cornerMode);
             SourceInitialized += (s, e) =>
             {
                 if (smokePath != null && !nativeSmoke) return;
@@ -341,14 +371,14 @@ namespace Halo
                 presence = new DesktopPresence(handle);
                 clickAway = new ClickAway(handle, Dispatcher, CollapseFromOutside);
                 if (!collapsed) clickAway.Start();
-                glass = DesktopGlass.Apply(this);
-                shell.Background = GlassTint(!glass);
+                RefreshGlass();
             };
             ContentRendered += async (s, e) =>
             {
                 if (!firstFrame.IsRunning) return;
                 firstFrame.Stop();
                 Fit();
+                if (cornerMode) EnableCorner();
                 if (nativeSmoke) { await RunNativeSmoke(smokePath); return; }
                 if (smokePath != null) { await RunSmoke(smokePath); return; }
                 if (probe != null)
@@ -404,18 +434,20 @@ namespace Halo
                         "\nBluetooth message: " + bluetooth.Message +
                         "\nBluetooth error: " + bluetooth.StartupError +
                         "\nAudio endpoint: " + volumeValue.HasValue + "\nBrightness endpoint: " + brightnessValue.HasValue +
-                        "\nMedia manager: " + (mediaManager != null) + "\nAcrylic: " + glass +
+                        "\nMedia manager: " + (mediaManager != null) + "\nTransparency: " + glass +
                         "\nTool window: " + (presence != null && presence.IsToolWindow) +
                         "\nVirtual desktop: " + desktopReport +
                         "\nFirst frame ms: " + firstFrame.ElapsedMilliseconds + routing + quickReport);
                     Close();
                     return;
                 }
-                systemTimer.Start();
-                presenceTimer.Start();
-                var initialMedia = Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
+                if (!cornerMode)
+                {
+                    systemTimer.Start();
+                    presenceTimer.Start();
+                    ReadOpenedPage();
+                }
                 await bluetooth.Start();
-                await initialMedia;
             };
             if (smoke == null && probe == null)
             {
@@ -423,6 +455,8 @@ namespace Halo
                 SystemEvents.SessionSwitch += OnSessionSwitch;
             }
             SizeChanged += (s, e) => { if (IsLoaded) Fit(); };
+            if (cornerMode)
+                DpiChanged += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Fit));
             Deactivated += (s, e) =>
             {
                 if (clickAway != null && !clickAway.Active && !menu.IsOpen) CollapseFromOutside();
@@ -434,6 +468,11 @@ namespace Halo
                 brightnessTimer.Stop();
                 volumeTimer.Stop();
                 presenceTimer.Stop();
+                if (cornerTimer != null)
+                {
+                    cornerTimer.Stop();
+                    SystemEvents.DisplaySettingsChanged -= OnCornerDisplayChange;
+                }
                 if (presence != null) presence.Dispose();
                 if (clickAway != null) clickAway.Dispose();
                 bluetooth.Dispose();
@@ -448,12 +487,21 @@ namespace Halo
 
         void OnSessionSwitch(object sender, SessionSwitchEventArgs args)
         {
-            if (args.Reason != SessionSwitchReason.SessionLock) return;
+            if (args.Reason != SessionSwitchReason.SessionLock && args.Reason != SessionSwitchReason.SessionUnlock) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (closed) return;
+                cornerPaused = args.Reason == SessionSwitchReason.SessionLock;
+                if (cornerTimer != null)
+                {
+                    ResetCornerHover();
+                    if (cornerPaused) cornerTimer.Stop();
+                    else cornerTimer.Start();
+                }
+                if (!cornerPaused) return;
                 if (studioPreview != null || studioStarting) StopStudioPreview();
-                if (page == "studio") SetCollapsed(true);
+                if (cornerMode) DismissCorner();
+                else if (page == "studio") SetCollapsed(true);
             }));
         }
 
@@ -464,7 +512,7 @@ namespace Halo
             {
                 if (closed) return;
                 Fit();
-                if (presence != null) presence.FollowDesktop();
+                if (presence != null && IsVisible) presence.FollowDesktop();
                 bluetooth.Refresh();
                 await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
             }));
@@ -472,9 +520,10 @@ namespace Halo
 
         void KeepOnDesktop()
         {
-            if (presence == null || closed) return;
+            if (presence == null || closed || !IsVisible) return;
             presence.FollowDesktop();
             if (!presence.HiddenByDesktop) { hiddenDesktopTicks = 0; return; }
+            if (cornerMode) { DismissCorner(); return; }
             if (++hiddenDesktopTicks < 4) return;
             // A shell restart or virtual desktop transition can leave an old tool HWND cloaked.
             // Create the replacement first so the resident process and widget position stay intact.
@@ -493,17 +542,31 @@ namespace Halo
         {
             return new LinearGradientBrush(new GradientStopCollection
             {
-                new GradientStop(Parse(opaque ? "#F2242B38" : "#C0232A37"), 0),
-                new GradientStop(Parse(opaque ? "#FA141821" : "#CE0E121A"), 0.58),
-                new GradientStop(Parse(opaque ? "#F01B212C" : "#BE171D28"), 1)
+                new GradientStop(Parse(opaque ? "#FF292D35" : "#BD202631"), 0),
+                new GradientStop(Parse(opaque ? "#FF181B22" : "#D01B2029"), 0.58),
+                new GradientStop(Parse(opaque ? "#FF20252E" : "#CC1B2027"), 1)
             }, 56);
+        }
+
+        void RefreshGlass()
+        {
+            bool enabled = DesktopGlass.IsEnabled();
+            if (glass == enabled) return;
+            glass = enabled;
+            shell.Background = GlassTint(!glass);
         }
 
         static double RightAligned(double left, double before, double after) { return left + before - after; }
 
         void Fit()
         {
+            if (closed) return;
             var handle = new WindowInteropHelper(this).Handle;
+            if (cornerMode)
+            {
+                FitToCornerMonitor(handle);
+                return;
+            }
             Rect area = SystemParameters.WorkArea;
             var source = PresentationSource.FromVisual(this);
             if (handle != IntPtr.Zero && source != null && source.CompositionTarget != null)
@@ -521,6 +584,7 @@ namespace Halo
         void SetCollapsed(bool value)
         {
             collapsed = value;
+            studioPreviewVisible = !value && page == "studio" && !chooseStudioCamera && studioPreview != null && studioImage != null;
             if (clickAway != null)
             {
                 if (value) clickAway.Dispose();
@@ -532,8 +596,7 @@ namespace Halo
             name.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             brand.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             header.Margin = value ? new Thickness(3, 2, 3, 2) : new Thickness(16, 14, 16, 12);
-            // The compositor clips the native window. A manually sized window region can lag layout.
-            shell.CornerRadius = new CornerRadius(AllowsTransparency ? (value ? 16 : 22) : 8);
+            shell.CornerRadius = new CornerRadius(value ? 16 : 22);
             header.ColumnDefinitions[0].Width = new GridLength(value ? 0 : 37);
             header.ColumnDefinitions[2].Width = new GridLength(value ? 0 : 32);
             Grid.SetColumn(collapse, value ? 1 : 2);
@@ -542,7 +605,7 @@ namespace Halo
             collapse.BorderThickness = new Thickness(value ? 0 : 1);
             collapse.Background = Brush(value ? null : "#26D5EAFF");
             collapse.Content = value ? (object)ControlGlyph() : Icon("\uE70E", White, 12);
-            collapse.ToolTip = value ? "Expand widget" : "Collapse widget";
+            collapse.ToolTip = value ? "Expand widget" : cornerMode ? "Hide widget" : "Collapse widget";
             AutomationProperties.SetName(collapse, (string)collapse.ToolTip);
             UpdateCameraIndicator();
             if (value)
@@ -565,12 +628,14 @@ namespace Halo
         void CollapseFromOutside()
         {
             if (closed || collapsed) return;
+            if (cornerMode) { DismissCorner(); return; }
             if (menu.IsOpen) menu.IsOpen = false;
             SetCollapsed(true);
         }
 
         async void ReadOpenedPage()
         {
+            if (closed || collapsed) return;
             await Task.WhenAll(ReadMedia(), ReadPlayback(), RefreshRoutes(), ReadQuickControls());
         }
 
@@ -599,6 +664,7 @@ namespace Halo
         void OpenPage(string destination)
         {
             if (page == "studio" && destination != "studio" && virtualCamera == null) StopStudioPreview();
+            if (destination != "studio") studioPreviewVisible = false;
             page = destination;
             notice.Visibility = Visibility.Collapsed;
             if (destination == "bluetooth")
@@ -1371,6 +1437,8 @@ namespace Halo
                 if (!body.Children.OfType<TextBlock>().Any(label => label.Text == "Select a camera to start its preview."))
                     throw new InvalidOperationException("Studio controls");
                 Snapshot(Path.Combine(path, "studio.png"));
+                ShowCameraTrayIcon();
+                await TestCameraTrayStop();
                 File.WriteAllText(Path.Combine(path, "result.txt"), "PASS");
                 Close();
             }
@@ -1409,15 +1477,50 @@ namespace Halo
                         Math.Abs(PointToScreen(new Point(ActualWidth, 0)).X - rightEdge) > 1)
                         throw new InvalidOperationException("Collapsed alignment");
                 }
+                await TestGlassBackdrops(path);
                 await TestClickAway();
                 File.WriteAllText(Path.Combine(path, "result.txt"),
-                    "PASS: three native resize cycles. Inside and menu clicks stayed open. Outside click collapsed Halo and reached its target. Acrylic: " + glass);
+                    "PASS: native resize, light and dark glass backdrops, and click-away. Transparency: " + glass);
                 Close();
             }
             catch (Exception error)
             {
                 File.WriteAllText(Path.Combine(path, "result.txt"), error.ToString());
                 Application.Current.Shutdown(1);
+            }
+        }
+
+        async Task TestGlassBackdrops(string path)
+        {
+            SetCollapsed(false);
+            await Task.Delay(180);
+            var backdrop = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+                ShowActivated = false, Topmost = true, WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = Left - 24, Top = Top - 24, Width = ActualWidth + 48, Height = ActualHeight + 48
+            };
+            try
+            {
+                backdrop.Background = new LinearGradientBrush(Parse("#FFF7F2"), Parse("#BDDDF7"), 25);
+                backdrop.Show();
+                var backdropHandle = new WindowInteropHelper(backdrop).Handle;
+                var panelHandle = new WindowInteropHelper(this).Handle;
+                const uint onlyChangeZOrder = 0x0013; // NOSIZE, NOMOVE, NOACTIVATE
+                if (!SetWindowPos(backdropHandle, panelHandle, 0, 0, 0, 0, onlyChangeZOrder))
+                    throw new InvalidOperationException("Could not place the test backdrop beneath Halo.");
+                await Task.Delay(280);
+                var light = CheckCompositedBody(Path.Combine(path, "glass-light.png"));
+                backdrop.Background = new LinearGradientBrush(Parse("#161423"), Parse("#393452"), 25);
+                await Task.Delay(280);
+                var dark = CheckCompositedBody(Path.Combine(path, "glass-dark.png"));
+                if (glass && light.R - dark.R < 12)
+                    throw new InvalidOperationException("The translucent panel did not show the change in the backdrop.");
+            }
+            finally
+            {
+                backdrop.Close();
+                SetCollapsed(true);
             }
         }
 
@@ -1463,7 +1566,7 @@ namespace Halo
             finally { target.Close(); }
         }
 
-        void CheckCompositedBody(string path)
+        Drawing.Color CheckCompositedBody(string path)
         {
             Point origin = PointToScreen(new Point(0, 0));
             Point end = PointToScreen(new Point(ActualWidth, ActualHeight));
@@ -1472,7 +1575,22 @@ namespace Halo
             using (var pixels = new Drawing.Bitmap(width, height))
             {
                 using (var graphics = Drawing.Graphics.FromImage(pixels))
-                    graphics.CopyFromScreen((int)origin.X, (int)origin.Y, 0, 0, pixels.Size);
+                using (var desktop = Drawing.Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    var target = graphics.GetHdc();
+                    try
+                    {
+                        var source = desktop.GetHdc();
+                        try
+                        {
+                            const uint copyLayeredWindows = 0x40CC0020; // SRCCOPY | CAPTUREBLT
+                            if (!BitBlt(target, 0, 0, width, height, source, (int)origin.X, (int)origin.Y, copyLayeredWindows))
+                                throw new InvalidOperationException("The composited panel could not be captured.");
+                        }
+                        finally { desktop.ReleaseHdc(source); }
+                    }
+                    finally { graphics.ReleaseHdc(target); }
+                }
                 pixels.Save(path, Drawing.Imaging.ImageFormat.Png);
 
                 int upperControls = 0, lowerControls = 0;
@@ -1486,8 +1604,13 @@ namespace Halo
                     }
                 if (upperControls < 30 || lowerControls < 30)
                     throw new InvalidOperationException("The composited body is clipped: " + upperControls + ", " + lowerControls);
+                return pixels.GetPixel(width * 5 / 8, height / 16);
             }
         }
+
+        [DllImport("gdi32.dll")]
+        static extern bool BitBlt(IntPtr destination, int x, int y, int width, int height,
+            IntPtr source, int sourceX, int sourceY, uint operation);
 
         void Snapshot(string path)
         {

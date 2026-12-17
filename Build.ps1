@@ -32,6 +32,7 @@ $references = @(
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 New-Item -ItemType Directory -Path (Split-Path -Parent $Destination) -Force | Out-Null
 $arguments = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/utf8output', "/out:$Destination")
+$arguments += "/win32manifest:$(Join-Path $PSScriptRoot 'Halo.manifest')"
 $arguments += $references | ForEach-Object { "/reference:$_" }
 $arguments += Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' | ForEach-Object FullName
 & $compiler @arguments

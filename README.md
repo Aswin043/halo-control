@@ -1,6 +1,8 @@
 # Halo Control
 
-Halo is a floating quick-settings widget for Windows 11 x64, built in C# with WPF and Windows system APIs. It stays on top, collapses to a small toggle, and folds away when you click outside it.
+Halo is a quick-settings widget for Windows 11 x64, built in C# with WPF and Windows system APIs. Hover at the top-right corner of any screen on your extended desktop to reveal it there. It hides again when you move away or click outside.
+
+Halo uses a tinted translucent panel when Windows transparency effects are enabled, with a solid finish in high-contrast mode. Its system refresh timers run while the panel is open and pause when it hides.
 
 ![Halo Control with sample device and battery data](docs/preview.png)
 
@@ -28,7 +30,7 @@ Bluetooth connection times depend on the accessory and its Windows drivers. Some
 1. Extract the full release ZIP and run `Install Halo Camera.cmd` once. Approve the Windows administrator prompt to register the camera component.
 2. In Halo, choose **Studio effects → Start camera preview → Use in calls**. Set the effects you want.
 3. In your video app, choose **Halo Camera (Windows Virtual Camera)** as the camera. Reopen the app if it cached its camera list. Keep Halo running during the call.
-4. To end the feed, choose **Stop sharing** or **Stop camera** in Halo. Sharing stays active when the widget collapses, and Halo stops the camera when Windows locks or Halo exits.
+4. To release the camera, choose **Stop camera** in Halo or right-click the Halo Camera icon in the taskbar notification area. The icon appears while Halo Camera is active and can be in the tray overflow. Sharing stays active when the widget hides, and Halo stops the camera when Windows locks or Halo exits.
 
 Halo Camera carries video only. Keep your usual microphone selected in the meeting app. Video passes between Halo and the Windows camera service on the same PC. Windows manages the defaults for your physical camera. To remove the virtual camera component, run `Install-HaloCamera.ps1 -Uninstall`.
 

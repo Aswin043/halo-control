@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Windows.Devices.Enumeration;
 using System.Windows.Automation;
+using Forms = System.Windows.Forms;
 
 namespace Halo
 {
@@ -18,7 +19,9 @@ namespace Halo
         DeviceInformation[] studioCameras;
         DeviceInformation studioCamera;
         StudioPreview studioPreview;
+        volatile bool studioPreviewVisible;
         VirtualCamera virtualCamera;
+        Forms.NotifyIcon cameraTrayIcon;
         bool virtualCameraStarting;
         WriteableBitmap studioBitmap;
         Image studioImage;
@@ -106,8 +109,9 @@ namespace Halo
                     if (!installed) AddStudioMessage("Install Halo Camera from the release ZIP to use the effects in calls.");
                 }
                 AddStudioMessage(studioStatus ?? (virtualCamera == null ? "Preview and adjust the effects here." :
-                    "Select Halo Camera in Teams or Zoom. Sharing stays on when Halo collapses."));
+                    "Halo Camera stays active while Halo is hidden. Use Stop camera when you’re done."));
             }
+            studioPreviewVisible = !collapsed && !chooseStudioCamera && studioPreview != null && studioImage != null;
             Footer();
         }
 
@@ -176,6 +180,11 @@ namespace Halo
         {
             var bridge = Volatile.Read(ref virtualCamera);
             if (bridge != null) bridge.QueueFrame(width, height, pixels);
+            if (!studioPreviewVisible)
+            {
+                source.FrameDisplayed();
+                return;
+            }
             Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
             {
                 try
@@ -241,6 +250,7 @@ namespace Halo
             StopVirtualCamera();
             var preview = studioPreview;
             studioPreview = null;
+            studioPreviewVisible = false;
             if (studioImage != null) studioImage.Source = null;
             studioImage = null;
             studioBitmap = null;
@@ -265,11 +275,16 @@ namespace Halo
                     return;
                 }
                 Volatile.Write(ref virtualCamera, bridge);
+                ShowCameraTrayIcon();
                 UpdateCameraIndicator();
             }
             catch (Exception error)
             {
-                if (generation == studioGeneration) studioStatus = "Halo Camera couldn’t start. " + error.Message;
+                if (generation == studioGeneration)
+                {
+                    StopVirtualCamera();
+                    studioStatus = "Halo Camera couldn’t start. " + error.Message;
+                }
             }
             finally
             {
@@ -282,8 +297,43 @@ namespace Halo
         {
             var bridge = Interlocked.Exchange(ref virtualCamera, null);
             if (bridge != null) Task.Run((Action)bridge.Dispose);
+            if (cameraTrayIcon != null)
+            {
+                var trayMenu = cameraTrayIcon.ContextMenuStrip;
+                cameraTrayIcon.Dispose();
+                trayMenu.Dispose();
+                cameraTrayIcon = null;
+            }
             UpdateCameraIndicator();
             studioStatus = null;
+        }
+
+        void ShowCameraTrayIcon()
+        {
+            var trayMenu = new Forms.ContextMenuStrip();
+            trayMenu.Items.Add("Stop camera", null, (s, e) =>
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    StopStudioPreview();
+                    if (IsVisible && page == "studio") ShowStudio();
+                })));
+            cameraTrayIcon = new Forms.NotifyIcon
+            {
+                ContextMenuStrip = trayMenu,
+                Text = "Halo Camera is active",
+                Icon = System.Drawing.SystemIcons.Information
+            };
+            cameraTrayIcon.Visible = true;
+        }
+
+        async Task TestCameraTrayStop()
+        {
+            if (cameraTrayIcon == null || !cameraTrayIcon.Visible)
+                throw new InvalidOperationException("The active camera has no notification-area control.");
+            cameraTrayIcon.ContextMenuStrip.Items[0].PerformClick();
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            if (studioPreview != null || virtualCamera != null || cameraTrayIcon != null)
+                throw new InvalidOperationException("The notification-area control didn't stop the camera.");
         }
 
         void UpdateCameraIndicator()
@@ -327,6 +377,8 @@ namespace Halo
                 SetCollapsed(true);
                 if (virtualCamera != bridge || studioPreview == null)
                     throw new InvalidOperationException("Collapsing the widget stopped call sharing.");
+                if (cameraTrayIcon == null || !cameraTrayIcon.Visible)
+                    throw new InvalidOperationException("The active camera has no notification-area control.");
                 var camera = await VirtualCamera.FindDevice();
                 var received = new TaskCompletionSource<bool>();
                 using (await StudioPreview.Start(camera.Id, (source, width, height, bytes) =>
@@ -339,6 +391,7 @@ namespace Halo
                         throw new InvalidOperationException("No frame reached the virtual camera while Halo was collapsed.");
                     await received.Task;
                 }
+                await TestCameraTrayStop();
             }
             finally { StopStudioPreview(); }
         }
