@@ -17,7 +17,7 @@ Halo is a floating quick-settings widget for Windows 11 x64, built in C# with WP
 - **Display** adjusts brightness when Windows exposes a supported display control.
 - **Airplane mode** changes the Windows radio mode. **Night light** toggles the current Windows display tint and keeps its configured schedule and strength.
 - **Accessibility** has switches for Sticky Keys, Filter Keys, Toggle Keys, and Mouse Keys, plus direct buttons for Magnifier, the on-screen keyboard, and Narrator.
-- **Studio effects** opens the dedicated Windows Studio Effects flyout, where supported cameras offer controls such as background blur, eye contact, and automatic framing.
+- **Studio effects** opens a camera preview in Halo, with background blur, eye contact, and automatic framing switches where the camera supports them. Start the preview to use the switches. Effects apply to Halo’s live camera session. Closing or collapsing the panel releases the camera. Systemwide defaults for other apps are managed by Windows.
 - **Wi-Fi** toggles the radio. The network picker is available through Windows Settings.
 - **Media** controls the current Windows playback session when the player exposes controls.
 

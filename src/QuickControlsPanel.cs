@@ -12,8 +12,7 @@ namespace Halo
     {
         Button airplaneControl, nightControl;
         bool? airplaneState, nightState;
-        bool readingQuickControls, airplaneBusy, nightBusy, studioBusy;
-        static readonly Uri StudioEffectsUri = new Uri("ms-controlcenter:studioeffects");
+        bool readingQuickControls, airplaneBusy, nightBusy;
 
         async Task ReadQuickControls()
         {
@@ -104,7 +103,7 @@ namespace Halo
             body.Children.Add(heading);
         }
 
-        void AddQuickRow(string label, string status, bool active, Action action)
+        void AddQuickRow(string label, string status, bool active, Action action, Panel destination = null)
         {
             var row = Columns(-1, 65);
             row.Margin = new Thickness(12, 5, 7, 5);
@@ -115,7 +114,7 @@ namespace Halo
                 label + " " + status, active ? Lilac : "#387BA6D3", Edge, 29, 60, action ?? (() => { }));
             button.IsEnabled = action != null;
             Place(row, button, 1);
-            body.Children.Add(Card(row, Surface, Edge, 13, 7));
+            (destination ?? body).Children.Add(Card(row, Surface, Edge, 13, 7));
         }
 
         void ShowAccessibility()
@@ -149,19 +148,6 @@ namespace Halo
             catch (Exception) { ShowNotice("Windows couldn't open that accessibility tool."); }
         }
 
-        async Task OpenStudioEffects()
-        {
-            if (studioBusy) return;
-            studioBusy = true;
-            try
-            {
-                if (await Windows.System.Launcher.LaunchUriAsync(StudioEffectsUri)) SetCollapsed(true);
-                else ShowNotice("Windows Studio Effects is unavailable on this PC.");
-            }
-            catch (Exception) { ShowNotice("Windows couldn't open Studio Effects."); }
-            finally { studioBusy = false; }
-        }
-
         static async Task<string> ProbeQuickControls()
         {
             var lines = new List<string>();
@@ -174,12 +160,8 @@ namespace Halo
                 catch (Exception e) { lines.Add(probe.Item1 + ": " + e.Message); }
             lines.AddRange(AccessibilityControls.All.Select(setting =>
                 setting.Name + ": " + TryRead(() => AccessibilityControls.Read(setting))));
-            try
-            {
-                var support = await Windows.System.Launcher.QueryUriSupportAsync(StudioEffectsUri, Windows.System.LaunchQuerySupportType.Uri);
-                lines.Add("Studio Effects flyout: " + support);
-            }
-            catch (Exception e) { lines.Add("Studio Effects flyout: " + e.Message); }
+            try { lines.Add("Available color cameras: " + (await StudioCamera.FindCameras()).Length); }
+            catch (Exception e) { lines.Add("Cameras: " + e.Message); }
             return "\n" + String.Join("\n", lines);
         }
     }

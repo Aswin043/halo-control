@@ -28,6 +28,29 @@ namespace Halo
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--studio-live-test")
+            {
+                var testApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                testApp.Startup += async (s, e) =>
+                {
+                    try
+                    {
+                        string report = await StudioCamera.TestLiveChanges();
+                        var widget = new Widget(false, null, null, null);
+                        widget.Show();
+                        await widget.TestStudioPage();
+                        widget.Close();
+                        File.WriteAllText(args[1], report + "\nHalo rendered the preview and released the camera on collapse.");
+                        testApp.Shutdown();
+                    }
+                    catch (Exception error)
+                    {
+                        File.WriteAllText(args[1], error.ToString());
+                        testApp.Shutdown(1);
+                    }
+                };
+                return testApp.Run();
+            }
             if (args.Length == 2 && args[0] == "--register-startup")
             {
                 try { File.WriteAllText(args[1], StartupRegistration.Configure(true)); return 0; }
@@ -353,7 +376,10 @@ namespace Halo
                 await initialMedia;
             };
             if (smoke == null && probe == null)
+            {
                 SystemEvents.PowerModeChanged += OnPowerModeChanged;
+                SystemEvents.SessionSwitch += OnSessionSwitch;
+            }
             SizeChanged += (s, e) => { if (IsLoaded) Fit(); };
             Deactivated += (s, e) =>
             {
@@ -369,8 +395,22 @@ namespace Halo
                 if (presence != null) presence.Dispose();
                 if (clickAway != null) clickAway.Dispose();
                 bluetooth.Dispose();
-                if (smoke == null && probe == null) SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+                StopStudioPreview();
+                if (smoke == null && probe == null)
+                {
+                    SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+                    SystemEvents.SessionSwitch -= OnSessionSwitch;
+                }
             };
+        }
+
+        void OnSessionSwitch(object sender, SessionSwitchEventArgs args)
+        {
+            if (args.Reason != SessionSwitchReason.SessionLock) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!closed && page == "studio" && !collapsed) SetCollapsed(true);
+            }));
         }
 
         void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -463,6 +503,11 @@ namespace Halo
             if (value)
             {
                 bluetooth.Find(false);
+                if (page == "studio")
+                {
+                    StopStudioPreview();
+                    ShowStudio();
+                }
                 notice.Visibility = Visibility.Collapsed;
             }
             if (IsLoaded)
@@ -508,6 +553,7 @@ namespace Halo
 
         void OpenPage(string destination)
         {
+            if (page == "studio" && destination != "studio") StopStudioPreview();
             page = destination;
             notice.Visibility = Visibility.Collapsed;
             if (destination == "bluetooth")
@@ -523,6 +569,11 @@ namespace Halo
             }
             else if (destination == "wifi") ShowWifi();
             else if (destination == "accessibility") ShowAccessibility();
+            else if (destination == "studio")
+            {
+                ShowStudio();
+                FindStudioCameras();
+            }
             else
             {
                 soundDevice = null;
@@ -558,7 +609,7 @@ namespace Halo
             Place(shortcuts, airplaneControl, 0);
             Place(shortcuts, nightControl, 1);
             Place(shortcuts, Utility("\uE776", "Accessibility", Soft, () => OpenPage("accessibility")), 2);
-            Place(shortcuts, Utility("\uE714", "Studio effects", Soft, async () => await OpenStudioEffects()), 3);
+            Place(shortcuts, Utility("\uE714", "Studio effects", Soft, () => OpenPage("studio")), 3);
             body.Children.Add(Card(shortcuts, "#0CE4EFFF", Edge, 15, 9));
             brightness.ValueChanged += (s, e) =>
             {
@@ -1270,6 +1321,11 @@ namespace Halo
                 await Task.Delay(100);
                 if (body.Children.Count != 11) throw new InvalidOperationException("Accessibility controls");
                 Snapshot(Path.Combine(path, "accessibility.png"));
+                OpenPage("studio");
+                await Task.Delay(100);
+                if (!body.Children.OfType<TextBlock>().Any(label => label.Text == "Select a camera to start its preview."))
+                    throw new InvalidOperationException("Studio controls");
+                Snapshot(Path.Combine(path, "studio.png"));
                 File.WriteAllText(Path.Combine(path, "result.txt"), "PASS");
                 Close();
             }
