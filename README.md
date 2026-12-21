@@ -2,7 +2,7 @@
 
 Halo is a quick-settings widget for Windows 11 x64, built in C# with WPF and Windows system APIs. Hover at the top-right corner of any screen on your extended desktop to reveal it there. It hides again when you move away or click outside.
 
-Halo uses a tinted translucent panel when Windows transparency effects are enabled, with a solid finish in high-contrast mode. Its system refresh timers run while the panel is open and pause when it hides.
+Halo's main widgets float separately with translucent surfaces. Each reveal takes one in-memory sample of the area behind Halo for a slight blur inside the widgets. The sample is discarded when Halo hides, and no background sampling runs while hidden. The widgets switch to a solid finish when Windows transparency effects are off or high contrast is on. System refresh timers also pause while hidden. Each reveal opens the main panel.
 
 ![Halo Control with sample device and battery data](docs/preview.png)
 
@@ -20,7 +20,7 @@ Halo uses a tinted translucent panel when Windows transparency effects are enabl
 - **Airplane mode** changes the Windows radio mode. **Night light** toggles the current Windows display tint and keeps its configured schedule and strength.
 - **Accessibility** has switches for Sticky Keys, Filter Keys, Toggle Keys, and Mouse Keys, plus direct buttons for Magnifier, the on-screen keyboard, and Narrator.
 - **Studio effects** opens a camera preview in Halo, with background blur, eye contact, and automatic framing switches where the camera supports them. Use **Halo Camera** to send the processed feed to a video app.
-- **Wi-Fi** toggles the radio. The network picker is available through Windows Settings.
+- **Wi-Fi** lists and joins nearby networks from Halo. Click its icon to toggle the radio or its label to open the network list. Halo can reuse an existing Windows profile, join open networks, or accept the password for personal Wi-Fi. New connections use temporary profiles. Windows can require location permission to show nearby networks.
 - **Media** controls the current Windows playback session when the player exposes controls.
 
 Bluetooth connection times depend on the accessory and its Windows drivers. Some devices need Windows Bluetooth Settings to reconnect. Halo uses the installed Windows audio stack.

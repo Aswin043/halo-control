@@ -17,10 +17,13 @@ namespace Halo
         public static string Wifi()
         {
             var profile = NetworkInformation.GetInternetConnectionProfile();
-            if (profile != null && profile.IsWlanConnectionProfile) return profile.ProfileName;
-            return NetworkInformation.GetConnectionProfiles()
-                .Where(p => p.IsWlanConnectionProfile && p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None)
-                .Select(p => p.ProfileName).FirstOrDefault();
+            if (profile == null || !profile.IsWlanConnectionProfile)
+                profile = NetworkInformation.GetConnectionProfiles()
+                    .FirstOrDefault(p => p.IsWlanConnectionProfile && p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None);
+            if (profile == null) return null;
+            var details = profile.WlanConnectionProfileDetails;
+            var ssid = details == null ? null : details.GetConnectedSsid();
+            return String.IsNullOrEmpty(ssid) ? profile.ProfileName : ssid;
         }
 
         public static int? Brightness()

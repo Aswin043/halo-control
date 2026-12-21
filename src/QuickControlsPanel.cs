@@ -43,10 +43,10 @@ namespace Halo
 
         void SetUtilityState(Button button, string label, bool? state, bool busy)
         {
-            button.Background = Brush(state == true ? "#395584CF" : null);
+            if (state == true) button.Background = Material(68, "#F4506E9E", "#F02E4267");
+            else button.Background = Brush("Transparent");
             ((TextBlock)((StackPanel)button.Content).Children[0]).Foreground = Brush(state == true ? Lilac : Soft);
             string status = label + (state == true ? " on" : state == false ? " off" : "");
-            button.ToolTip = status;
             AutomationProperties.SetName(button, status);
             button.IsEnabled = !busy;
         }
@@ -87,13 +87,7 @@ namespace Halo
         void QuickPageHeader(string title)
         {
             body.Children.Clear();
-            hint.Visibility = Visibility.Collapsed;
-            var heading = Columns(42, -1);
-            Place(heading, Button(Icon("\uE72B", Lilac, 14), "Back", Surface, Edge, 32, 32, () => OpenPage("main")), 0);
-            var label = Text(title, 19, White, FontWeights.SemiBold);
-            label.VerticalAlignment = VerticalAlignment.Center;
-            Place(heading, label, 1);
-            body.Children.Add(heading);
+            body.Children.Add(PanelHeading(title, () => OpenPage("main")));
         }
 
         void AddQuickSection(string title)
@@ -106,15 +100,16 @@ namespace Halo
         void AddQuickRow(string label, string status, bool active, Action action, Panel destination = null)
         {
             var row = Columns(-1, 65);
-            row.Margin = new Thickness(12, 5, 7, 5);
+            row.Margin = new Thickness(3, 6, 3, 6);
             var name = Text(label, 13, White, FontWeights.Medium);
             name.VerticalAlignment = VerticalAlignment.Center;
             Place(row, name, 0);
             var button = Button(Text(status, 11, active ? "#132D50" : Lilac, FontWeights.SemiBold),
                 label + " " + status, active ? Lilac : "#387BA6D3", Edge, 29, 60, action ?? (() => { }));
-            button.IsEnabled = action != null;
-            Place(row, button, 1);
-            (destination ?? body).Children.Add(Card(row, Surface, Edge, 13, 7));
+            button.Template = detailButtons;
+            if (action != null) Place(row, button, 1);
+            else Place(row, Text("Unavailable", 11, Soft, FontWeights.Normal), 1);
+            (destination ?? body).Children.Add(DividedRow(row));
         }
 
         void ShowAccessibility()

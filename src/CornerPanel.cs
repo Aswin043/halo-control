@@ -88,8 +88,15 @@ namespace Halo
                     SetCollapsed(false);
                     Fit();
                     Topmost = true;
-                    Show();
-                    Fit();
+                    if (glass) Opacity = 0;
+                    try
+                    {
+                        Show();
+                        UpdateLayout();
+                        Fit();
+                        if (glass) CaptureBackdrop();
+                    }
+                    finally { Opacity = 1; }
                     systemTimer.Start();
                     presenceTimer.Start();
                 }
@@ -210,6 +217,8 @@ namespace Halo
             if (!IsVisible || collapsed || !Topmost || !body.IsVisible ||
                 !systemTimer.IsEnabled || !presenceTimer.IsEnabled)
                 throw new InvalidOperationException("The top-right hover did not reveal the panel.");
+            if (glass && glassSurfaces.Count != 11)
+                throw new InvalidOperationException("The blur did not attach to the eleven visible tiles on " + monitor.DeviceName + ".");
             NativeRect panel;
             if (!GetWindowRect(new WindowInteropHelper(this).Handle, out panel))
                 throw new InvalidOperationException("The revealed window has no bounds.");
@@ -224,7 +233,7 @@ namespace Halo
             if (!IsVisible) throw new InvalidOperationException("Halo hid while the pointer was inside.");
             cornerPointer = () => new Drawing.Point(screen.Left + 10, screen.Bottom - 10);
             await Task.Delay(590);
-            if (IsVisible || Topmost || systemTimer.IsEnabled || presenceTimer.IsEnabled)
+            if (IsVisible || Topmost || systemTimer.IsEnabled || presenceTimer.IsEnabled || backdropImage != null)
                 throw new InvalidOperationException("Halo didn't return to its idle state after the pointer left.");
             cornerPointer = () => new Drawing.Point(screen.Right - 2, screen.Top + 2);
             await Task.Delay(500);

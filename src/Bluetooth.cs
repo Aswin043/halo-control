@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using Windows.Devices.Bluetooth;
-using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 
@@ -17,7 +16,6 @@ namespace Halo
         readonly Dispatcher ui;
         readonly List<DeviceWatcher> watchers = new List<DeviceWatcher>();
         readonly Dictionary<string, Device> entries = new Dictionary<string, Device>();
-        readonly Dictionary<string, GattSession> sessions = new Dictionary<string, GattSession>();
         Radio radio;
         bool disposed;
         public event Action Changed;
@@ -72,7 +70,6 @@ namespace Halo
                 {
                     Find(false);
                 }
-                if (State != RadioState.On) ReleaseAll();
                 Notify();
             });
         }
@@ -187,64 +184,6 @@ namespace Halo
             finally { Busy = false; Notify(); }
         }
 
-        public async Task ConnectLe(Device device)
-        {
-            if (Busy || !device.Le || !device.Paired || device.Connected) return;
-            Busy = true;
-            Message = "Connecting to " + device.Name + "…";
-            Notify();
-            GattSession session = null;
-            try
-            {
-                using (var peripheral = await BluetoothLEDevice.FromIdAsync(device.Info.Id))
-                {
-                    if (peripheral == null) throw new InvalidOperationException();
-                    session = await GattSession.FromDeviceIdAsync(peripheral.BluetoothDeviceId);
-                    if (session == null || !session.CanMaintainConnection) throw new InvalidOperationException();
-                    if (disposed) return;
-                    session.MaintainConnection = true;
-                    for (int i = 0; i < 40 && !disposed && session.SessionStatus != GattSessionStatus.Active; i++)
-                        await Task.Delay(250);
-                    if (disposed) return;
-                    if (session.SessionStatus != GattSessionStatus.Active)
-                    {
-                        Message = "Device didn't respond. Wake it and try again.";
-                        return;
-                    }
-                    GattSession previous;
-                    if (sessions.TryGetValue(device.Info.Id, out previous)) previous.Dispose();
-                    sessions[device.Info.Id] = session;
-                    session = null;
-                    Message = device.Name + " connected via Bluetooth LE.";
-                }
-            }
-            catch (Exception) { Message = "This connection needs Windows settings."; }
-            finally
-            {
-                if (session != null) session.Dispose();
-                Busy = false;
-                Notify();
-            }
-        }
-
-        public bool HasSession(Device device) { return sessions.ContainsKey(device.Info.Id); }
-
-        public void Release(Device device)
-        {
-            GattSession session;
-            if (!sessions.TryGetValue(device.Info.Id, out session)) return;
-            sessions.Remove(device.Info.Id);
-            session.Dispose();
-            Message = "Halo released its Bluetooth LE connection.";
-            Notify();
-        }
-
-        void ReleaseAll()
-        {
-            foreach (var session in sessions.Values) session.Dispose();
-            sessions.Clear();
-        }
-
         void Post(Action action)
         {
             ui.BeginInvoke(new Action(() => { if (!disposed) action(); }));
@@ -265,7 +204,6 @@ namespace Halo
             disposed = true;
             if (radio != null) radio.StateChanged -= RadioChanged;
             StopWatchers();
-            ReleaseAll();
         }
     }
 

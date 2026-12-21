@@ -11,6 +11,7 @@ namespace Halo
         public Guid Container;
         public uint State;
         public bool Input, IsDefault;
+        public bool CanConnect, CanDisconnect;
         public bool Active { get { return State == 1; } }
         public bool Bluetooth { get { return Filter != null &&
             (Filter.IndexOf("bthenum#", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -120,6 +121,26 @@ namespace Halo
         {
             if (container == Guid.Empty) return new AudioRoute[0];
             return routes.Where(route => route.Container == container).ToArray();
+        }
+
+        public static AudioRoute[] AvailableAudioControls()
+        {
+            var routes = Routes(true);
+            foreach (var headset in routes.Where(route => route.Bluetooth && route.Container != Guid.Empty).GroupBy(route => route.Container))
+            {
+                try
+                {
+                    bool connect = !headset.Any(r => !r.Input && r.Active) && RequestHeadset(headset, true, true);
+                    bool disconnect = headset.Any(r => r.Active) && RequestHeadset(headset, false, true);
+                    foreach (var route in headset)
+                    {
+                        route.CanConnect = connect;
+                        route.CanDisconnect = disconnect;
+                    }
+                }
+                catch (COMException) { }
+            }
+            return routes;
         }
 
         public static bool RequestHeadset(IEnumerable<AudioRoute> routes, bool connect, bool supportOnly)

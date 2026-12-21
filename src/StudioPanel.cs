@@ -86,9 +86,8 @@ namespace Halo
                     foreach (var effect in StudioCamera.Effects)
                     {
                         bool active;
-                        bool supported = studioEffects.TryGetValue(effect, out active);
-                        AddQuickRow(effect.Name, supported ? (active ? "On" : "Off") : "—", active,
-                            supported ? (Action)(() => SetStudioEffect(effect)) : null);
+                        if (studioEffects.TryGetValue(effect, out active))
+                            AddQuickRow(effect.Name, active ? "On" : "Off", active, () => SetStudioEffect(effect));
                     }
                     bool installed = VirtualCamera.IsInstalled();
                     var actions = Columns(-1, 8, -1);
@@ -100,11 +99,11 @@ namespace Halo
                             if (virtualCamera != null) { StopVirtualCamera(); ShowStudio(); }
                             else await StartVirtualCamera();
                         });
-                    share.IsEnabled = installed && !virtualCameraStarting;
-                    Place(actions, share, 0);
+                    share.IsEnabled = !virtualCameraStarting;
+                    if (installed) Place(actions, share, 0);
                     var stop = Button(Text("Stop camera", 12, Lilac, FontWeights.SemiBold), "Stop camera and preview",
                         Surface, Edge, 33, Double.NaN, () => { StopStudioPreview(); ShowStudio(); });
-                    Place(actions, stop, 2);
+                    Place(actions, stop, installed ? 2 : 0);
                     body.Children.Add(actions);
                     if (!installed) AddStudioMessage("Install Halo Camera from the release ZIP to use the effects in calls.");
                 }
@@ -340,9 +339,9 @@ namespace Halo
         {
             if (!collapsed) return;
             bool sharing = virtualCamera != null;
-            collapse.Background = Brush(sharing ? "#4A38C19A" : null);
-            collapse.ToolTip = sharing ? "Halo Camera is sharing · Expand widget" : "Expand widget";
-            AutomationProperties.SetName(collapse, (string)collapse.ToolTip);
+            if (sharing) collapse.Background = Brush("#E232735F");
+            else collapse.SetResourceReference(Control.BackgroundProperty, WidgetSurfaceKey);
+            AutomationProperties.SetName(collapse, sharing ? "Halo Camera is sharing · Expand widget" : "Expand widget");
         }
 
         public async Task TestStudioPage()
